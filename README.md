@@ -224,6 +224,9 @@ validators:
     script: team.js
   - field: write-team
     script: team.js
+helpers:
+  - name: uppercase
+    script: uppercase.js
 ```
 
 | Property | Description                                                     |
@@ -235,6 +238,14 @@ validators:
 |          | E.g. `My Input Name :D` -> `my_input_name`                      |
 | `script` | The path and name of the script to call                         |
 |          | Relative to the `validator` directory                           |
+
+The `helpers` section is optional and is only used by comment templates.
+
+| Property | Description                                           |
+| -------- | ----------------------------------------------------- |
+| `name`   | The Handlebars helper name used inside the template   |
+| `script` | The path and name of the helper script to import      |
+|          | Relative to the `validator` directory                 |
 
 ### Step 2: Validation Script
 
@@ -400,3 +411,45 @@ You can reference the inputs to each template to customize the presentation and
 format to your liking. For examples, check out
 [`failure.mustache`](.github/validator/failure.mustache) and
 [`success.mustache`](.github/validator/success.mustache).
+
+### Custom Handlebars Helpers
+
+Comment templates can also use custom Handlebars helpers defined in
+`.github/validator/config.yml`.
+
+```yaml
+helpers:
+  - name: uppercase
+    script: uppercase.js
+```
+
+Each helper script must live in `.github/validator/` and default-export a
+function that Handlebars can call during template rendering.
+
+```js
+export default (value) => {
+  if (typeof value !== 'string') return ''
+  return value.toUpperCase()
+}
+```
+
+For example, the helper above can be used from `success.mustache` like this:
+
+```mustache
+Title: {{uppercase issue.title}}
+```
+
+The built-in `newlines` helper is still available. Custom helpers cannot
+override built-in helper names.
+
+_**Isn't running arbitrary helper scripts dangerous?**_
+
+Yes. Custom Handlebars helpers use the same execution model as custom
+validators: the action imports JavaScript from the checked out repository and
+runs it on the Actions runner. The same guidance applies here:
+
+- Prefer trusted triggers such as
+  [`on: issues`](https://docs.github.com/en/actions/using-workflows/events-that-trigger-workflows#issues)
+- Keep untrusted branches and scripts out of the checked out workspace
+- Install any third-party dependencies before running the action if your helper
+  imports packages that are not already available on the runner

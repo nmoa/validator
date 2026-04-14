@@ -8,6 +8,7 @@ const compileTemplateSpy = jest.fn()
 const validateSpy = jest.fn()
 const parseTemplateSpy = jest.fn()
 const getCommentIdSpy = jest.fn()
+const loadTemplateHelpersSpy = jest.fn()
 
 jest.unstable_mockModule('@actions/core', () => core)
 jest.unstable_mockModule('@octokit/rest', async () => {
@@ -23,6 +24,9 @@ jest.unstable_mockModule('@octokit/rest', async () => {
 })
 jest.unstable_mockModule('../src/utils/compile.js', () => ({
   compileTemplate: compileTemplateSpy
+}))
+jest.unstable_mockModule('../src/utils/helpers.js', () => ({
+  loadTemplateHelpers: loadTemplateHelpersSpy
 }))
 jest.unstable_mockModule('../src/validate.js', () => ({
   validate: validateSpy
@@ -80,6 +84,7 @@ describe('main.ts', () => {
       .mockReturnValueOnce(process.cwd()) // workspace
 
     parseTemplateSpy.mockReturnValue(JSON.parse(parsedTemplate))
+    loadTemplateHelpersSpy.mockResolvedValue({})
     validateSpy.mockReturnValue([])
     getCommentIdSpy.mockReturnValue(undefined)
   })
@@ -152,6 +157,7 @@ describe('main.ts', () => {
     await main.run()
 
     expect(mocktokit.rest.issues.createComment).not.toHaveBeenCalled()
+    expect(loadTemplateHelpersSpy).not.toHaveBeenCalled()
   })
 
   it('Adds a failure comment when add-comment is true', async () => {
@@ -190,8 +196,10 @@ describe('main.ts', () => {
       `${process.cwd()}/.github/validator/failure.mustache`,
       {
         errors: ['error_one', 'error_two']
-      }
+      },
+      {}
     )
+    expect(loadTemplateHelpersSpy).toHaveBeenCalledWith(process.cwd())
     expect(mocktokit.rest.issues.createComment).toHaveBeenCalled()
   })
 
@@ -224,6 +232,7 @@ describe('main.ts', () => {
     await main.run()
 
     expect(compileTemplateSpy).not.toHaveBeenCalledWith()
+    expect(loadTemplateHelpersSpy).not.toHaveBeenCalled()
     expect(mocktokit.rest.issues.createComment).toHaveBeenCalled()
   })
 
@@ -263,8 +272,10 @@ describe('main.ts', () => {
       `${process.cwd()}/.github/validator/success.mustache`,
       {
         issue: JSON.parse(parsedIssue)
-      }
+      },
+      {}
     )
+    expect(loadTemplateHelpersSpy).toHaveBeenCalledWith(process.cwd())
     expect(mocktokit.rest.issues.createComment).toHaveBeenCalled()
   })
 
@@ -297,6 +308,7 @@ describe('main.ts', () => {
     await main.run()
 
     expect(compileTemplateSpy).not.toHaveBeenCalledWith()
+    expect(loadTemplateHelpersSpy).not.toHaveBeenCalled()
     expect(mocktokit.rest.issues.createComment).toHaveBeenCalled()
   })
 
@@ -338,8 +350,10 @@ describe('main.ts', () => {
       `${process.cwd()}/.github/validator/success.mustache`,
       {
         issue: JSON.parse(parsedIssue)
-      }
+      },
+      {}
     )
+    expect(loadTemplateHelpersSpy).toHaveBeenCalledWith(process.cwd())
     expect(mocktokit.rest.issues.updateComment).toHaveBeenCalled()
   })
 })

@@ -41488,28 +41488,35 @@ function dedent(templ) {
     return string;
 }
 
-/**
- * A custom Handlebars helper to nicely format newlines in markdown
- */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-Handlebars.registerHelper('newlines', (input) => {
-    if (typeof input !== 'string')
-        return JSON.stringify(input);
-    else
-        return input.replaceAll('\n', '<br>');
-});
+const builtInHelpers = {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    newlines: (input) => {
+        if (typeof input !== 'string')
+            return JSON.stringify(input);
+        else
+            return input.replaceAll('\n', '<br>');
+    }
+};
 /**
  * Compile a message using a given template and context
  *
  * @param template The template to compile
  * @param ctx The context to use when compiling the template
+ * @param customHelpers Optional custom Handlebars helpers
  * @returns The compiled message
  */
-function compileTemplate(template, ctx) {
+function compileTemplate(template, ctx, customHelpers = {}) {
     // Load the template
     const templateFile = fs__default.readFileSync(template, 'utf8');
+    const handlebars = Handlebars.create();
+    for (const [name, helper] of Object.entries(builtInHelpers)) {
+        handlebars.registerHelper(name, helper);
+    }
+    for (const [name, helper] of Object.entries(customHelpers)) {
+        handlebars.registerHelper(name, helper);
+    }
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const compiledTemplate = Handlebars.compile(templateFile);
+    const compiledTemplate = handlebars.compile(templateFile);
     return dedent(compiledTemplate(ctx));
 }
 
@@ -48955,6 +48962,55 @@ var YAML = /*#__PURE__*/Object.freeze({
 });
 
 /**
+ * Load validator configuration from the checked out repository.
+ *
+ * Missing config or missing sections are treated as empty arrays.
+ */
+function loadValidatorConfig(workspace) {
+    const configPath = `${workspace}/.github/validator/config.yml`;
+    if (!fs__default.existsSync(configPath)) {
+        return {
+            helpers: [],
+            validators: []
+        };
+    }
+    const config = YAML.parse(fs__default.readFileSync(configPath, 'utf8')) ?? {};
+    return {
+        helpers: config.helpers ?? [],
+        validators: config.validators ?? []
+    };
+}
+
+const RESERVED_HELPER_NAMES = new Set(['newlines']);
+/**
+ * Load custom Handlebars helpers from the checked out repository.
+ */
+async function loadTemplateHelpers(workspace) {
+    const { helpers } = loadValidatorConfig(workspace);
+    const loadedHelpers = {};
+    for (const helper of helpers) {
+        validateTemplateHelper(helper);
+        if (RESERVED_HELPER_NAMES.has(helper.name)) {
+            throw new Error(`Cannot override the built-in Handlebars helper '${helper.name}'`);
+        }
+        const importedModule = (await import(`${workspace}/.github/validator/${helper.script}`)).default;
+        if (typeof importedModule !== 'function') {
+            throw new Error(`Helper '${helper.name}' must export a default function from '${helper.script}'`);
+        }
+        loadedHelpers[helper.name] = importedModule;
+    }
+    return loadedHelpers;
+}
+function validateTemplateHelper(helper) {
+    if (helper.name.trim() === '') {
+        throw new Error('Template helper name cannot be empty');
+    }
+    if (helper.script.trim() === '') {
+        throw new Error(`Template helper '${helper.name}' must specify a non-empty script path`);
+    }
+}
+
+/**
  * Formats a input name to a snake case string
  *
  * - Removes leading and trailing whitespace
@@ -49193,13 +49249,12 @@ async function validate(template, issue, workspace) {
             validateDropdown(key, props, issue, errors);
         else if (props.type === 'checkboxes')
             validateCheckboxes(key, props, issue, errors);
-    // If there is no config file, return the normal validation errors
-    if (!fs__default.existsSync(`${workspace}/.github/validator/config.yml`)) {
-        info('No validator config file found, returning standard errors');
+    const config = loadValidatorConfig(workspace);
+    // If there are no custom validators, return the normal validation errors
+    if (config.validators.length === 0) {
+        info('No custom validators configured, returning standard errors');
         return errors;
     }
-    // Read validator config from ./.github/validator/config.yml
-    const config = YAML.parse(fs__default.readFileSync(`${workspace}/.github/validator/config.yml`, 'utf8'));
     for (const validator of config.validators) {
         if (Object.keys(issue).includes(validator.field) === false) {
             info(`Field '${validator.field}' not found in issue, skipping validator`);
@@ -49262,6 +49317,13 @@ async function run() {
     let body;
     if (addComment) {
         info('Adding comment to issue...');
+        let templateHelpers = undefined;
+        const getTemplateHelpers = async () => {
+            if (templateHelpers === undefined) {
+                templateHelpers = await loadTemplateHelpers(workspace);
+            }
+            return templateHelpers;
+        };
         // Check if there is an existing comment with the identifier.
         const commentId = await getCommentId(token, owner, repo, issueNumber);
         if (errors.length > 0) {
@@ -49270,7 +49332,7 @@ async function run() {
                 // Use the template file to create the failure message.
                 body = compileTemplate(`${workspace}/.github/validator/failure.mustache`, {
                     errors
-                });
+                }, await getTemplateHelpers());
             }
             else {
                 // Use the default message.
@@ -49285,7 +49347,7 @@ async function run() {
                 // Use the template file to create the success message.
                 body = compileTemplate(`${workspace}/.github/validator/success.mustache`, {
                     issue: parsedIssue
-                });
+                }, await getTemplateHelpers());
             }
             else {
                 // Use the default message.
