@@ -18,6 +18,7 @@ const parsedIssue = JSON.parse(
 describe('compileTemplate()', () => {
   afterEach(() => {
     jest.resetAllMocks()
+    jest.restoreAllMocks()
   })
 
   it('Compiles the template', async () => {
@@ -51,5 +52,25 @@ describe('compileTemplate()', () => {
     )
 
     expect(result).toEqual('Title: NEW THING\nDetails: line one<br>line two')
+  })
+
+  it('Throws when a custom helper conflicts with a built-in helper', () => {
+    const readFileSyncSpy = jest
+      .spyOn(fs, 'readFileSync')
+      .mockReturnValueOnce(template)
+
+    expect(() =>
+      compile.compileTemplate(
+        `${process.cwd()}/.github/validator/success.mustache`,
+        {
+          issue: parsedIssue
+        },
+        {
+          newlines: () => 'custom'
+        }
+      )
+    ).toThrow("Custom helper 'newlines' conflicts with a built-in helper")
+
+    readFileSyncSpy.mockRestore()
   })
 })

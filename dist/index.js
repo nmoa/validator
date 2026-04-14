@@ -3,7 +3,7 @@ import os__default, { EOL } from 'os';
 import * as crypto from 'crypto';
 import * as fs from 'fs';
 import fs__default, { promises, existsSync, readFileSync } from 'fs';
-import 'path';
+import path from 'path';
 import http from 'http';
 import https from 'https';
 import 'net';
@@ -32,6 +32,7 @@ import require$$1$5 from 'node:dns';
 import require$$5$3 from 'string_decoder';
 import 'child_process';
 import 'timers';
+import { pathToFileURL } from 'url';
 
 // We use any as a valid input type
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -41497,6 +41498,7 @@ const builtInHelpers = {
             return input.replaceAll('\n', '<br>');
     }
 };
+const builtInHelperNames = new Set(Object.keys(builtInHelpers));
 /**
  * Compile a message using a given template and context
  *
@@ -41513,6 +41515,9 @@ function compileTemplate(template, ctx, customHelpers = {}) {
         handlebars.registerHelper(name, helper);
     }
     for (const [name, helper] of Object.entries(customHelpers)) {
+        if (builtInHelperNames.has(name)) {
+            throw new Error(`Custom helper '${name}' conflicts with a built-in helper`);
+        }
         handlebars.registerHelper(name, helper);
     }
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -48975,13 +48980,53 @@ function loadValidatorConfig(workspace) {
         };
     }
     const config = YAML.parse(fs__default.readFileSync(configPath, 'utf8')) ?? {};
+    if (isRecord(config) === false) {
+        throw new Error('Validator config must be an object');
+    }
     return {
-        helpers: config.helpers ?? [],
-        validators: config.validators ?? []
+        helpers: validateConfigSection(config.helpers, 'helpers', validateHelper),
+        validators: validateConfigSection(config.validators, 'validators', validateValidator)
     };
 }
+function validateConfigSection(value, sectionName, validateEntry) {
+    if (value === undefined) {
+        return [];
+    }
+    if (Array.isArray(value) === false) {
+        throw new Error(`Validator config '${sectionName}' must be an array`);
+    }
+    return value.map((entry, index) => validateEntry(entry, index));
+}
+function validateHelper(value, index) {
+    if (isRecord(value) === false) {
+        throw new Error(`Validator config 'helpers[${index}]' must be an object`);
+    }
+    return {
+        name: getRequiredString(value.name, `helpers[${index}].name`),
+        script: getRequiredString(value.script, `helpers[${index}].script`)
+    };
+}
+function validateValidator(value, index) {
+    if (isRecord(value) === false) {
+        throw new Error(`Validator config 'validators[${index}]' must be an object`);
+    }
+    return {
+        field: getRequiredString(value.field, `validators[${index}].field`),
+        script: getRequiredString(value.script, `validators[${index}].script`)
+    };
+}
+function getRequiredString(value, propertyName) {
+    if (typeof value !== 'string' || value.trim() === '') {
+        throw new Error(`Validator config '${propertyName}' must be a non-empty string`);
+    }
+    return value;
+}
+function isRecord(value) {
+    return (typeof value === 'object' &&
+        value !== null &&
+        Array.isArray(value) === false);
+}
 
-const RESERVED_HELPER_NAMES = new Set(['newlines']);
 /**
  * Load custom Handlebars helpers from the checked out repository.
  */
@@ -48989,11 +49034,11 @@ async function loadTemplateHelpers(workspace) {
     const { helpers } = loadValidatorConfig(workspace);
     const loadedHelpers = {};
     for (const helper of helpers) {
-        validateTemplateHelper(helper);
-        if (RESERVED_HELPER_NAMES.has(helper.name)) {
+        if (builtInHelperNames.has(helper.name)) {
             throw new Error(`Cannot override the built-in Handlebars helper '${helper.name}'`);
         }
-        const importedModule = (await import(`${workspace}/.github/validator/${helper.script}`)).default;
+        const scriptPath = resolveTemplateHelperScriptPath(workspace, helper.name, helper.script);
+        const importedModule = (await import(pathToFileURL(scriptPath).href)).default;
         if (typeof importedModule !== 'function') {
             throw new Error(`Helper '${helper.name}' must export a default function from '${helper.script}'`);
         }
@@ -49001,13 +49046,19 @@ async function loadTemplateHelpers(workspace) {
     }
     return loadedHelpers;
 }
-function validateTemplateHelper(helper) {
-    if (helper.name.trim() === '') {
-        throw new Error('Template helper name cannot be empty');
+function resolveTemplateHelperScriptPath(workspace, helperName, scriptPath) {
+    const validatorDirectory = path.resolve(workspace, '.github', 'validator');
+    if (path.isAbsolute(scriptPath)) {
+        throw new Error(`Template helper '${helperName}' must reference a script inside '.github/validator': '${scriptPath}'`);
     }
-    if (helper.script.trim() === '') {
-        throw new Error(`Template helper '${helper.name}' must specify a non-empty script path`);
+    const resolvedPath = path.resolve(validatorDirectory, scriptPath);
+    const relativePath = path.relative(validatorDirectory, resolvedPath);
+    if (relativePath === '..' ||
+        relativePath.startsWith(`..${path.sep}`) ||
+        path.isAbsolute(relativePath)) {
+        throw new Error(`Template helper '${helperName}' must reference a script inside '.github/validator': '${scriptPath}'`);
     }
+    return resolvedPath;
 }
 
 /**

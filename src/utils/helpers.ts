@@ -1,8 +1,9 @@
 import type Handlebars from 'handlebars'
-import type { TemplateHelper, TemplateHelpers } from '../types.js'
+import path from 'path'
+import { pathToFileURL } from 'url'
+import type { TemplateHelpers } from '../types.js'
+import { builtInHelperNames } from './compile.js'
 import { loadValidatorConfig } from './config.js'
-
-const RESERVED_HELPER_NAMES = new Set(['newlines'])
 
 /**
  * Load custom Handlebars helpers from the checked out repository.
@@ -14,16 +15,20 @@ export async function loadTemplateHelpers(
   const loadedHelpers: TemplateHelpers = {}
 
   for (const helper of helpers) {
-    validateTemplateHelper(helper)
-
-    if (RESERVED_HELPER_NAMES.has(helper.name)) {
+    if (builtInHelperNames.has(helper.name)) {
       throw new Error(
         `Cannot override the built-in Handlebars helper '${helper.name}'`
       )
     }
 
+    const scriptPath = resolveTemplateHelperScriptPath(
+      workspace,
+      helper.name,
+      helper.script
+    )
+
     const importedModule: unknown = (
-      await import(`${workspace}/.github/validator/${helper.script}`)
+      await import(pathToFileURL(scriptPath).href)
     ).default
 
     if (typeof importedModule !== 'function') {
@@ -38,14 +43,31 @@ export async function loadTemplateHelpers(
   return loadedHelpers
 }
 
-function validateTemplateHelper(helper: TemplateHelper): void {
-  if (helper.name.trim() === '') {
-    throw new Error('Template helper name cannot be empty')
-  }
+function resolveTemplateHelperScriptPath(
+  workspace: string,
+  helperName: string,
+  scriptPath: string
+): string {
+  const validatorDirectory = path.resolve(workspace, '.github', 'validator')
 
-  if (helper.script.trim() === '') {
+  if (path.isAbsolute(scriptPath)) {
     throw new Error(
-      `Template helper '${helper.name}' must specify a non-empty script path`
+      `Template helper '${helperName}' must reference a script inside '.github/validator': '${scriptPath}'`
     )
   }
+
+  const resolvedPath = path.resolve(validatorDirectory, scriptPath)
+  const relativePath = path.relative(validatorDirectory, resolvedPath)
+
+  if (
+    relativePath === '..' ||
+    relativePath.startsWith(`..${path.sep}`) ||
+    path.isAbsolute(relativePath)
+  ) {
+    throw new Error(
+      `Template helper '${helperName}' must reference a script inside '.github/validator': '${scriptPath}'`
+    )
+  }
+
+  return resolvedPath
 }

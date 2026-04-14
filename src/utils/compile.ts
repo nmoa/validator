@@ -3,13 +3,15 @@ import Handlebars from 'handlebars'
 import { dedent } from 'ts-dedent'
 import type { TemplateHelpers } from '../types.js'
 
-const builtInHelpers: TemplateHelpers = {
+export const builtInHelpers: TemplateHelpers = {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   newlines: (input: any): string => {
     if (typeof input !== 'string') return JSON.stringify(input)
     else return input.replaceAll('\n', '<br>')
   }
 }
+
+export const builtInHelperNames = new Set(Object.keys(builtInHelpers))
 
 /**
  * Compile a message using a given template and context
@@ -33,6 +35,12 @@ export function compileTemplate(
   }
 
   for (const [name, helper] of Object.entries(customHelpers)) {
+    if (builtInHelperNames.has(name)) {
+      throw new Error(
+        `Custom helper '${name}' conflicts with a built-in helper`
+      )
+    }
+
     handlebars.registerHelper(name, helper)
   }
 
