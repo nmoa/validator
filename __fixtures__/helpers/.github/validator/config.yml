@@ -1,0 +1,3 @@
+helpers:
+  - name: uppercase
+    script: uppercase.js

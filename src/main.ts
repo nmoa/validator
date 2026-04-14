@@ -4,7 +4,9 @@ import fs from 'fs'
 import { getCommentId } from './comments.js'
 import { COMMENT_IDENTIFIER } from './constants.js'
 import { FormattedField, ParsedBody } from './interfaces.js'
+import type { TemplateHelpers } from './types.js'
 import { compileTemplate } from './utils/compile.js'
+import { loadTemplateHelpers } from './utils/helpers.js'
 import { parseTemplate } from './utils/parse.js'
 import { validate } from './validate.js'
 
@@ -69,6 +71,15 @@ export async function run(): Promise<void> {
 
   if (addComment) {
     core.info('Adding comment to issue...')
+    let templateHelpers: TemplateHelpers | undefined = undefined
+
+    const getTemplateHelpers = async (): Promise<TemplateHelpers> => {
+      if (templateHelpers === undefined) {
+        templateHelpers = await loadTemplateHelpers(workspace)
+      }
+
+      return templateHelpers
+    }
 
     // Check if there is an existing comment with the identifier.
     const commentId = await getCommentId(token, owner, repo, issueNumber)
@@ -81,7 +92,8 @@ export async function run(): Promise<void> {
           `${workspace}/.github/validator/failure.mustache`,
           {
             errors
-          }
+          },
+          await getTemplateHelpers()
         )
       } else {
         // Use the default message.
@@ -97,7 +109,8 @@ export async function run(): Promise<void> {
           `${workspace}/.github/validator/success.mustache`,
           {
             issue: parsedIssue
-          }
+          },
+          await getTemplateHelpers()
         )
       } else {
         // Use the default message.

@@ -113,6 +113,34 @@ describe('validate()', () => {
     existsSyncSpy.mockRestore()
   })
 
+  it('Skips custom validation if config only defines template helpers', async () => {
+    const existsSyncSpy = jest.spyOn(fs, 'existsSync').mockReturnValue(true)
+    const fsReadFileSyncSpy = jest
+      .spyOn(fs, 'readFileSync')
+      .mockReturnValue(
+        'helpers:\n  - name: uppercase\n    script: uppercase.js\n'
+      )
+
+    const errors: string[] = await validate(
+      {
+        test: {
+          label: 'test',
+          type: 'input',
+          required: true
+        }
+      },
+      {
+        test: 'test'
+      },
+      process.cwd()
+    )
+
+    expect(errors).toEqual([])
+
+    existsSyncSpy.mockRestore()
+    fsReadFileSyncSpy.mockRestore()
+  })
+
   it('Passes custom validation if config is present and inputs are valid', async () => {
     const existsSyncSpy = jest.spyOn(fs, 'existsSync').mockReturnValue(true)
 

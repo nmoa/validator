@@ -1,8 +1,6 @@
 import * as core from '@actions/core'
-import fs from 'fs'
-import YAML from 'yaml'
 import { FormattedField, ParsedBody } from './interfaces.js'
-import type { ValidatorConfig } from './types.js'
+import { loadValidatorConfig } from './utils/config.js'
 import { validateCheckboxes } from './validate/checkboxes.js'
 import { validateDropdown } from './validate/dropdown.js'
 import { validateInput } from './validate/input.js'
@@ -34,16 +32,13 @@ export async function validate(
     else if (props.type === 'checkboxes')
       validateCheckboxes(key, props, issue, errors)
 
-  // If there is no config file, return the normal validation errors
-  if (!fs.existsSync(`${workspace}/.github/validator/config.yml`)) {
-    core.info('No validator config file found, returning standard errors')
+  const config = loadValidatorConfig(workspace)
+
+  // If there are no custom validators, return the normal validation errors
+  if (config.validators.length === 0) {
+    core.info('No custom validators configured, returning standard errors')
     return errors
   }
-
-  // Read validator config from ./.github/validator/config.yml
-  const config: ValidatorConfig = YAML.parse(
-    fs.readFileSync(`${workspace}/.github/validator/config.yml`, 'utf8')
-  )
 
   for (const validator of config.validators) {
     if (Object.keys(issue).includes(validator.field) === false) {
